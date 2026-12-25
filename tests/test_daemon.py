@@ -1,17 +1,23 @@
 """Tests for daemon failure tracking and abort behavior."""
 
-from unittest.mock import MagicMock, patch
+from datetime import datetime
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from config import Config
-from main import run_daemon
+from main import compute_sleep_duration, resolve_poll_interval, run_daemon
 
 
 @pytest.fixture
 def config():
     cfg = Config()
     cfg.poll_interval = 1
+    cfg.quiet_hours_poll_interval = 10
+    cfg.quiet_hours_start_hour = 23
+    cfg.quiet_hours_end_hour = 7
+    cfg.display_timezone = "America/New_York"
     cfg.max_consecutive_failures = 3
     cfg.pushover_user_key = "test-user"
     cfg.pushover_app_token = "test-token"
@@ -19,6 +25,46 @@ def config():
 
 
 class TestRunDaemon:
+    def test_resolve_poll_interval_uses_active_hours(self, config):
+        now = datetime(2026, 5, 5, 14, 0, tzinfo=ZoneInfo(config.display_timezone))
+
+        interval, label, local_now = resolve_poll_interval(config, now)
+
+        assert interval == config.poll_interval
+        assert label == "active hours"
+        assert local_now.hour == 14
+
+    def test_resolve_poll_interval_uses_quiet_hours(self, config):
+        now = datetime(2026, 5, 5, 2, 0, tzinfo=ZoneInfo(config.display_timezone))
+
+        interval, label, local_now = resolve_poll_interval(config, now)
+
+        assert interval == config.quiet_hours_poll_interval
+        assert label == "quiet hours"
+        assert local_now.hour == 2
+
+    def test_compute_sleep_duration_uses_active_interval(self, config):
+        now = datetime(2026, 5, 5, 14, 0, tzinfo=ZoneInfo(config.display_timezone))
+
+        sleep_time, base_interval, label, _ = compute_sleep_duration(
+            config, now=now, jitter=0
+        )
+
+        assert sleep_time == config.poll_interval
+        assert base_interval == config.poll_interval
+        assert label == "active hours"
+
+    def test_compute_sleep_duration_uses_quiet_hours_interval(self, config):
+        now = datetime(2026, 5, 5, 2, 0, tzinfo=ZoneInfo(config.display_timezone))
+
+        sleep_time, base_interval, label, _ = compute_sleep_duration(
+            config, now=now, jitter=0
+        )
+
+        assert sleep_time == config.quiet_hours_poll_interval
+        assert base_interval == config.quiet_hours_poll_interval
+        assert label == "quiet hours"
+
     @patch("main.time.sleep", side_effect=InterruptedError)
     @patch("main.run_once", return_value=True)
     def test_success_resets_counter(self, mock_run_once, mock_sleep, config):
