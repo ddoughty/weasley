@@ -153,7 +153,10 @@ class Config:
     display_timezone: str = "America/New_York"  # IANA timezone for displayed times
 
     # Polling
-    poll_interval: int = 300  # seconds between refreshes (5 min default)
+    poll_interval: int = 3600  # seconds between refreshes during active hours
+    quiet_hours_poll_interval: int = 14400  # slower polling during quiet hours
+    quiet_hours_start_hour: int = 23  # local hour when quiet hours begin
+    quiet_hours_end_hour: int = 7  # local hour when quiet hours end
 
     # Cloud pipeline
     sqs_queue_url: str = ""
@@ -226,6 +229,9 @@ class Config:
             "client_mastering_number": self.client_mastering_number,
             "session_dir": self.session_dir,
             "poll_interval": self.poll_interval,
+            "quiet_hours_poll_interval": self.quiet_hours_poll_interval,
+            "quiet_hours_start_hour": self.quiet_hours_start_hour,
+            "quiet_hours_end_hour": self.quiet_hours_end_hour,
             "amazon_places_region": self.amazon_places_region,
             "amazon_places_endpoint": self.amazon_places_endpoint,
             "places_db_path": self.places_db_path,

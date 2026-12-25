@@ -12,6 +12,8 @@ import logging
 import random
 import sys
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from config import Config
 
@@ -21,6 +23,45 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger("weasley")
+
+
+def _is_quiet_hours(local_hour: int, start_hour: int, end_hour: int) -> bool:
+    if start_hour == end_hour:
+        return False
+    if start_hour < end_hour:
+        return start_hour <= local_hour < end_hour
+    return local_hour >= start_hour or local_hour < end_hour
+
+
+def resolve_poll_interval(
+    config: Config, now: datetime | None = None
+) -> tuple[int, str, datetime]:
+    tz = ZoneInfo(config.display_timezone)
+    if now is None:
+        local_now = datetime.now(tz)
+    elif now.tzinfo is None:
+        local_now = now.replace(tzinfo=tz)
+    else:
+        local_now = now.astimezone(tz)
+
+    if _is_quiet_hours(
+        local_now.hour,
+        config.quiet_hours_start_hour,
+        config.quiet_hours_end_hour,
+    ):
+        return config.quiet_hours_poll_interval, "quiet hours", local_now
+
+    return config.poll_interval, "active hours", local_now
+
+
+def compute_sleep_duration(
+    config: Config, now: datetime | None = None, jitter: float | None = None
+) -> tuple[int, int, str, datetime]:
+    base_interval, interval_label, local_now = resolve_poll_interval(config, now)
+    if jitter is None:
+        jitter = random.uniform(-1 / 6, 1 / 6)
+    sleep_time = max(1, int(base_interval * (1 + jitter)))
+    return sleep_time, base_interval, interval_label, local_now
 
 
 def run_once(config: Config) -> bool:
@@ -56,7 +97,19 @@ def run_daemon(config: Config):
     """Poll on a schedule, aborting after repeated consecutive failures."""
     from notifier import send_pushover
 
-    log.info(f"Starting Weasley daemon, polling every {config.poll_interval}s.")
+    initial_interval, initial_label, local_now = resolve_poll_interval(config)
+    log.info(
+        "Starting Weasley daemon. Active interval=%ss; quiet-hours interval=%ss "
+        "(%02d:00-%02d:00 in %s). Current interval=%ss (%s at %s).",
+        config.poll_interval,
+        config.quiet_hours_poll_interval,
+        config.quiet_hours_start_hour,
+        config.quiet_hours_end_hour,
+        config.display_timezone,
+        initial_interval,
+        initial_label,
+        local_now.strftime("%H:%M"),
+    )
     consecutive_failures = 0
 
     while True:
@@ -91,9 +144,16 @@ def run_daemon(config: Config):
                 )
                 sys.exit(1)
 
-        jitter = random.uniform(-1 / 6, 1 / 6)
-        sleep_time = int(config.poll_interval * (1 + jitter))
-        log.info(f"Sleeping {sleep_time}s (base {config.poll_interval}s ± jitter)...")
+        sleep_time, base_interval, interval_label, local_now = compute_sleep_duration(
+            config
+        )
+        log.info(
+            "Sleeping %ss (base %ss ± jitter, %s, local time %s)...",
+            sleep_time,
+            base_interval,
+            interval_label,
+            local_now.strftime("%H:%M"),
+        )
         time.sleep(sleep_time)
 
 

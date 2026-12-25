@@ -55,7 +55,10 @@ Copy and fill in `config.json`:
   "client_build_number": "2604Build20",
   "client_mastering_number": "2604Build20",
   "session_dir": "./session",
-  "poll_interval": 300,
+  "poll_interval": 3600,
+  "quiet_hours_poll_interval": 14400,
+  "quiet_hours_start_hour": 23,
+  "quiet_hours_end_hour": 7,
   "family_members": {
     "Molly's iPhone": "Molly",
     "Arthur's iPhone": "Arthur"
@@ -65,6 +68,13 @@ Copy and fill in `config.json`:
 
 `family_members` maps iCloud device names to display names. Leave it empty
 `{}` to include all devices.
+
+`poll_interval` is the active-hours refresh cadence in seconds. By default the
+daemon refreshes about hourly, with the existing jitter still applied.
+
+`quiet_hours_*` makes the daemon adaptive over the course of the day. By
+default it slows down to every 4 hours between 11 PM and 7 AM in
+`display_timezone`.
 
 ### 3. Configure secrets
 
@@ -115,6 +125,9 @@ Continuous polling:
 ```bash
 python main.py daemon
 ```
+
+The daemon automatically uses the active-hours interval during the day and the
+quiet-hours interval overnight, with jitter applied to both.
 
 ## Cloud Deployment
 
